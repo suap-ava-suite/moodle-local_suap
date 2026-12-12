@@ -213,6 +213,15 @@ processado em background, também os alunos):
   Moodle a cada sincronização.
 * **Metadados do perfil**: informações como polo de apoio presencial, programa, modalidade do curso e campus são
   gravadas nos campos personalizados do perfil do usuário para relatórios posteriores.
+* **Reenvio em lote** (versão 4.5.121+): o integrador_ava pode reenviar diários já recebidos (comando
+  ``reenvia_diarios``) para atualizar o perfil de quem não faz novo login. O JSON traz o bloco
+  ``reenvio`` (``sincronizado_em``, data em ISO 8601 em que o SUAP enviou o diário, e ``simulacao``). Para cada
+  usuário existente, o perfil (nome, e-mail, autenticação e campos personalizados) só é atualizado se a
+  sincronização for mais recente que o último login, ou se o usuário nunca entrou; se o login for mais recente, o
+  perfil é mantido e o log registra o motivo. A matrícula no curso, os grupos e as coortes seguem normalmente. A
+  resposta traz ``reenvio`` com a classificação de cada usuário (``novo``, ``nunca_logou``,
+  ``sincronizacao_mais_recente`` ou ``login_mais_recente``). Com ``simulacao`` verdadeiro, nada é gravado nem
+  enfileirado: a resposta só traz a classificação de todos os usuários do diário, inclusive os alunos.
 
 3. Sincroniza coortes (grupos globais)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

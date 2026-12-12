@@ -61,6 +61,10 @@ class sync_up_enrolments_service extends service {
     private $ids_suspensos = [];
     private $falhas_matricula = [];
     private $inBackground = false;
+    /** @var \local_suap\reenvio|null Reenvio em lote (integrador_ava) ou nulo numa sincronização comum. */
+    private $reenvio = null;
+    /** @var array Usuários cujo perfil foi mantido no reenvio (login mais recente), por username. */
+    private $perfis_mantidos = [];
 
 
     function do_call() {
@@ -69,6 +73,11 @@ class sync_up_enrolments_service extends service {
         $jsonstring = file_get_contents('php://input');
 
         $this->validate_json($jsonstring);
+        $this->reenvio = \local_suap\reenvio::from_json($this->json);
+        if ($this->reenvio && $this->reenvio->simulacao) {
+            // Simulação: só classifica os usuários, sem gravar nem enfileirar nada.
+            return $this->simular_reenvio();
+        }
         $id = $DB->insert_record(
             "suap_enrolment_to_sync",
             (object)['json' => $jsonstring, 'timecreated' => time(), 'processed' => 0]
@@ -106,6 +115,10 @@ class sync_up_enrolments_service extends service {
             "logMessages" => [],
         ];
         $this->inBackground = $inBackground || getattr($this->json, 'sincrono', false);
+        $this->reenvio = \local_suap\reenvio::from_json($this->json);
+        if ($this->reenvio) {
+            $this->result['reenvio'] = [];
+        }
 
         $this->sync_log("SINCRONIZANDO AO NÍVEL DO SISTEMA", 0);
 
@@ -338,6 +351,22 @@ class sync_up_enrolments_service extends service {
 
         $this->parse_auths_mapping();
 
+        $usuarios = $this->collect_users($this->inBackground);
+        $this->sync_log("  Usuários a sincronizar: " . count($usuarios), 0);
+        foreach ($usuarios as $usuario) {
+            $this->sync_user($usuario);
+            $this->sync_profile_custom_fields($usuario);
+        }
+    }
+
+
+    /**
+     * Usuários do diário (equipe, coortes e, com $comalunos, alunos), sem repetir, com o username preenchido.
+     *
+     * @param bool $comalunos Inclui os alunos.
+     * @return array
+     */
+    function collect_users(bool $comalunos): array {
         if (isset($this->json->alunos)) {
             foreach ($this->json->alunos as $aluno) {
                 $aluno->username = strtolower($aluno->matricula);
@@ -391,12 +420,24 @@ class sync_up_enrolments_service extends service {
             []
         ));
 
-        $usuarios = $this->inBackground ? array_merge($equipe_completa, getattr($this->json, 'alunos', [])) : $equipe_completa;
-        $this->sync_log("  Usuários a sincronizar: " . count($usuarios), 0);
-        foreach ($usuarios as $usuario) {
-            $this->sync_user($usuario);
-            $this->sync_profile_custom_fields($usuario);
+        return $comalunos ? array_merge($equipe_completa, getattr($this->json, 'alunos', [])) : $equipe_completa;
+    }
+
+
+    /**
+     * Simulação do reenvio: diz, por usuário, se o perfil seria atualizado ou mantido, sem gravar nada.
+     *
+     * @return array
+     */
+    function simular_reenvio(): array {
+        global $DB;
+        $this->result = ['simulacao' => true, 'reenvio' => [], 'logMessages' => []];
+        foreach ($this->collect_users(true) as $usuario) {
+            $user = $DB->get_record('user', ['username' => $usuario->username], 'id, lastlogin, currentlogin');
+            $this->result['reenvio'][$usuario->username] = $this->reenvio->classificar($user ?: null);
         }
+        $this->sync_log("  Simulação: " . count($this->result['reenvio']) . " usuário(s) classificados.", 0);
+        return $this->result;
     }
 
 
@@ -443,6 +484,16 @@ class sync_up_enrolments_service extends service {
         $email = $this->resolve_email($usuario);
 
         $user = $DB->get_record("user", ["username" => $usuario->username]);
+        if ($this->reenvio) {
+            $motivo = $this->reenvio->classificar($user ?: null);
+            $this->result['reenvio'][$usuario->username] = $motivo;
+            if (!\local_suap\reenvio::atualiza_perfil($motivo)) {
+                $this->sync_log("    Usuário {$usuario->username}: perfil mantido (login mais recente que a sincronização).", 0);
+                $this->perfis_mantidos[$usuario->username] = true;
+                $this->usuarios_sincronizados[$usuario->username] = $user;
+                return;
+            }
+        }
         if ($user) {
             // Sem e-mail no SUAP, preserva o já cadastrado em vez de apagá-lo.
             if ($email !== '') {
@@ -571,6 +622,9 @@ class sync_up_enrolments_service extends service {
             return $v !== '';
         });
 
+        if (isset($this->perfis_mantidos[$usuario->username])) {
+            return;
+        }
         $user = $this->usuarios_sincronizados[$usuario->username];
         \local_suap\audit\writer::save_profile_fields((int) $user->id, $custom_fields);
     }
