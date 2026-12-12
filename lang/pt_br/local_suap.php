@@ -243,3 +243,4 @@ $string['privacy:metadata:audit:newvalue'] = 'O valor novo (mascarado em campos 
 $string['privacy:metadata:audit:actorlabel'] = 'O sistema que fez a alteração.';
 $string['privacy:metadata:audit:ip'] = 'O endereço IP da requisição.';
 $string['privacy:metadata:audit:timecreated'] = 'Quando a alteração ocorreu.';
+$string['reenvio_data_invalida'] = 'Data inválida em reenvio.sincronizado_em: use ISO 8601 (por exemplo 2026-12-12T10:00:00-03:00).';

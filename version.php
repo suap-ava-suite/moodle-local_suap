@@ -27,8 +27,8 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'local_suap';
-$plugin->release = '4.5.120';
-$plugin->version = 20261019120;
+$plugin->release = '4.5.121';
+$plugin->version = 20261212121;
 $plugin->maturity = MATURITY_STABLE;
 
 $plugin->requires = 2021051700;
